@@ -5,12 +5,13 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-LEFT_RIVERS = frozenset({"krasak", "boyong", "sat"})
-RIGHT_RIVERS = frozenset({"bebeng", "putih", "lamat", "senowo"})
+# Pembagian arah sama dengan autoclass (RF_1/APG_1 = barat, RF_2/APG_2 = selatan).
+WEST_RIVERS = frozenset({"sat", "bebeng", "putih", "lamat", "senowo"})
+SOUTH_RIVERS = frozenset({"krasak", "boyong"})
 SPIKE_DELTA_C = 5.0
 TIDAK_TERDETEKSI = "Tidak terdeteksi"
-ARAH_KIRI = "Kiri"
-ARAH_KANAN = "Kanan"
+ARAH_BARAT = "Barat"
+ARAH_SELATAN = "Selatan"
 # VEPS stores RF/APG as ROCKFALL/AWANPANAS; APG is awan panas guguran.
 RF_APG_TYPES = frozenset({"rf", "apg", "rockfall", "awanpanas"})
 
@@ -66,10 +67,10 @@ def display_river(name: str) -> str:
 
 def arah_for(name: str) -> str:
     key = river_key(name)
-    if key in LEFT_RIVERS:
-        return ARAH_KIRI
-    if key in RIGHT_RIVERS:
-        return ARAH_KANAN
+    if key in WEST_RIVERS:
+        return ARAH_BARAT
+    if key in SOUTH_RIVERS:
+        return ARAH_SELATAN
     return TIDAK_TERDETEKSI
 
 

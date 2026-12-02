@@ -27,7 +27,7 @@ def sample(river: str, minutes: float, temperature: float) -> ThermalSample:
 
 
 class ClassifyThermalDirectionTest(unittest.TestCase):
-    def test_earliest_spike_on_left_river(self) -> None:
+    def test_earliest_spike_on_south_river(self) -> None:
         samples = [
             sample("Krasak", -5, 20),
             sample("Krasak", -1, 22),
@@ -38,10 +38,10 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
         ]
         result = classify(EVENT, samples)
         self.assertEqual(result.hasil_akhir, "Krasak")
-        self.assertEqual(result.arah, "Kiri")
+        self.assertEqual(result.arah, "Selatan")
         self.assertEqual(result.winner, "Krasak")
 
-    def test_right_river_wins_when_it_spikes_first(self) -> None:
+    def test_west_river_wins_when_it_spikes_first(self) -> None:
         samples = [
             sample("putih", -4, 10),
             sample("putih", 1, 16),
@@ -50,8 +50,16 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
         ]
         result = classify(EVENT, samples)
         self.assertEqual(result.hasil_akhir, "Putih")
-        self.assertEqual(result.arah, "Kanan")
+        self.assertEqual(result.arah, "Barat")
         self.assertEqual(result.winner, "Putih")
+
+    def test_direction_split_matches_autoclass(self) -> None:
+        from waveview.contrib.bma.thermal_direction.classifier import arah_for
+
+        for river in ("Sat", "Bebeng", "Putih", "Lamat", "Senowo"):
+            self.assertEqual(arah_for(river), "Barat")
+        for river in ("Krasak", "Boyong"):
+            self.assertEqual(arah_for(river), "Selatan")
 
     def test_no_samples_is_tidak_terdeteksi(self) -> None:
         result = classify(EVENT, [])
@@ -92,7 +100,7 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
         ]
         result = classify(EVENT, samples)
         self.assertEqual(result.hasil_akhir, "Lamat")
-        self.assertEqual(result.arah, "Kanan")
+        self.assertEqual(result.arah, "Barat")
         self.assertEqual(result.spike_time, EVENT + timedelta(minutes=2))
 
     def test_note_block_replaces_previous_thermal_direction_block(self) -> None:
@@ -101,7 +109,7 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
             "catatan operator\n\n"
             "[thermal-direction]\n"
             "hasil_akhir: Putih\n"
-            "arah: Kanan\n"
+            "arah: Barat\n"
             "winner: Putih\n"
             "classified_at: 2020-01-01T00:00:00+00:00\n"
             "[/thermal-direction]\n"
@@ -113,7 +121,7 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
         updated = upsert_thermal_note(existing, result, classified_at)
         self.assertIn("catatan operator", updated)
         self.assertIn("hasil_akhir: Krasak", updated)
-        self.assertIn("arah: Kiri", updated)
+        self.assertIn("arah: Selatan", updated)
         self.assertNotIn("Putih", updated)
         self.assertEqual(updated.count("[thermal-direction]"), 1)
         self.assertEqual(updated.count("[/thermal-direction]"), 1)
@@ -200,7 +208,7 @@ class ThermalAxisClientTest(unittest.TestCase):
 
 
 class PushArahKubahTermalTest(unittest.TestCase):
-    def test_patch_sends_hasil_akhir_not_kiri_kanan(self) -> None:
+    def test_patch_sends_hasil_akhir_not_direction(self) -> None:
         session = MagicMock()
         response = MagicMock()
         response.ok = True
@@ -209,7 +217,7 @@ class PushArahKubahTermalTest(unittest.TestCase):
             EVENT,
             [sample("Krasak", -1, 10), sample("Krasak", 1, 20)],
         )
-        self.assertEqual(result.arah, "Kiri")
+        self.assertEqual(result.arah, "Selatan")
 
         push_bulletin_direction(
             base_url="https://bma.example/base/",
@@ -230,7 +238,7 @@ class PushArahKubahTermalTest(unittest.TestCase):
         )
         self.assertEqual(kwargs["json"], {"arah_kubah_termal": "Krasak"})
         self.assertEqual(kwargs["headers"]["Authorization"], "Api-Key test-key")
-        self.assertNotIn("Kiri", str(kwargs["json"]))
+        self.assertNotIn("Selatan", str(kwargs["json"]))
 
     def test_patch_sends_tidak_terdeteksi_river_name(self) -> None:
         session = MagicMock()

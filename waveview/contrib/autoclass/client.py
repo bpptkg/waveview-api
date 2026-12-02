@@ -20,6 +20,29 @@ TYPES = {
 }
 
 
+# autoclass keeps dome-relative kiri/kanan; VEPS shows the BPPTKG direction names.
+# Same split as autoclass [profil]: kiri = Sat/Bebeng (RF_1/APG_1), kanan = Krasak/Boyong.
+ARAH = {"kiri": "barat", "kanan": "selatan"}
+
+
+def translate_arah(result):
+    """Rename autoclass directions (kiri/kanan) to barat/selatan, in place."""
+    for key in ("arah", "arah_model"):
+        if result.get(key) in ARAH:
+            result[key] = ARAH[result[key]]
+    termal = result.get("termal")
+    if isinstance(termal, dict) and termal.get("arah") in ARAH:
+        termal["arah"] = ARAH[termal["arah"]]
+    if isinstance(result.get("saran"), list):
+        saran = []
+        for item in result["saran"]:
+            for old, new in ARAH.items():
+                item = item.replace(f"({old})", f"({new})")
+            saran.append(item)
+        result["saran"] = saran
+    return result
+
+
 class PredictionError(Exception):
     def __init__(self, code, retryable=False):
         self.code = code
@@ -123,6 +146,6 @@ def predict_at(eventid, when):
         )
         if not valid:
             raise PredictionError("invalid_result")
-        return result
+        return translate_arah(result)
     except (ValueError, TypeError, KeyError) as exc:
         raise PredictionError("invalid_result") from exc

@@ -8,8 +8,11 @@ WaveView event and, when possible, onto the related BMA bulletin.
 
 The classifier follows the river sets used by BPPTKG:
 
-- Kiri: Krasak, Boyong, Sat
-- Kanan: Bebeng, Putih, Lamat, Senowo
+- Barat: Sat, Bebeng, Putih, Lamat, Senowo
+- Selatan: Krasak, Boyong
+
+This is the same split as autoclass (``kiri`` = Sat/Bebeng = RF_1/APG_1,
+``kanan`` = Krasak/Boyong = RF_2/APG_2).
 
 Only BMA areas in those sets are used; ``Sat_1`` and ``Sat_2`` count as Sat,
 and non-river areas (Asap, Kubah_BD, Ref_Ki, Ref_Ka) are ignored. If no river
@@ -50,7 +53,7 @@ rest of the note alone::
 
     [thermal-direction]
     hasil_akhir: Krasak
-    arah: Kiri
+    arah: Selatan
     winner: Krasak
     classified_at: 2026-09-23T10:02:00+00:00
     [/thermal-direction]
@@ -65,8 +68,8 @@ with body ``{"arah_kubah_termal": "<hasil_akhir>"}``. ``hasil_akhir`` is the riv
 name, such as ``Krasak``, ``Boyong``, ``Bebeng``, or ``Tidak terdeteksi``.
 A JSON ``null`` clears the field. The request uses the same
 ``Authorization: Api-Key <BMA_API_KEY>`` header.
-``Event.note`` still keeps both the river name and ``arah`` (``Kiri`` or
-``Kanan``) for debugging. A failed bulletin call does not roll back the local
+``Event.note`` still keeps both the river name and ``arah`` (``Barat`` or
+``Selatan``) for debugging. A failed bulletin call does not roll back the local
 note. This write requires the BMA ``arah_kubah_termal`` column from
 bpptkg/bma#11. Merge and deploy that change after the CHANGE COLUMN SQL,
 then deploy this writer.

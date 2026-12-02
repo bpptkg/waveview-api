@@ -5,8 +5,8 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-# Pembagian arah sama dengan autoclass (RF_1/APG_1 = barat, RF_2/APG_2 = selatan).
-WEST_RIVERS = frozenset({"sat", "bebeng", "putih", "lamat", "senowo"})
+# Sama dengan autoclass [profil] Merapi (RF_1/APG_1 = barat, RF_2/APG_2 = selatan).
+WEST_RIVERS = frozenset({"sat_1", "sat_2", "bebeng"})
 SOUTH_RIVERS = frozenset({"krasak", "boyong"})
 SPIKE_DELTA_C = 5.0
 TIDAK_TERDETEKSI = "Tidak terdeteksi"
@@ -15,17 +15,15 @@ ARAH_SELATAN = "Selatan"
 # VEPS stores RF/APG as ROCKFALL/AWANPANAS; APG is awan panas guguran.
 RF_APG_TYPES = frozenset({"rf", "apg", "rockfall", "awanpanas"})
 
+# Order matters: on equal rises the first river wins, as in autoclass.
 DISPLAY_NAMES = {
+    "sat_1": "Sat_1",
+    "sat_2": "Sat_2",
+    "bebeng": "Bebeng",
     "krasak": "Krasak",
     "boyong": "Boyong",
-    "sat": "Sat",
-    "bebeng": "Bebeng",
-    "putih": "Putih",
-    "lamat": "Lamat",
-    "senowo": "Senowo",
-    "kuning": "Kuning",
-    "gendol": "Gendol",
 }
+_RIVER_ORDER = {key: index for index, key in enumerate(DISPLAY_NAMES)}
 
 NOTE_START = "[thermal-direction]"
 NOTE_END = "[/thermal-direction]"
@@ -84,8 +82,8 @@ def is_rf_or_apg(code: str | None, name: str | None) -> bool:
 
 def classify(event_time: datetime, samples: list[ThermalSample]) -> DirectionResult:
     """
-    Pick the river whose temperature first rises at least 5°C above its
-    pre-event median. Direction comes from the left/right river sets.
+    Same rule as autoclass: a river spikes when its peak at/after the event is
+    at least 5°C above its pre-event median. The largest spike wins.
     """
     event_time = _as_utc(event_time)
     grouped: dict[str, list[ThermalSample]] = {}
@@ -97,25 +95,19 @@ def classify(event_time: datetime, samples: list[ThermalSample]) -> DirectionRes
         grouped.setdefault(key, []).append(sample)
         labels.setdefault(key, display_river(sample.river))
 
-    spikes: list[tuple[datetime, float, str]] = []
+    spikes: list[tuple[float, int, str, datetime]] = []
     for key, rows in grouped.items():
-        baseline_values = [
-            row.temperature for row in rows if _as_utc(row.time) < event_time
-        ]
-        if not baseline_values:
+        before = [row.temperature for row in rows if _as_utc(row.time) < event_time]
+        after = [row for row in rows if _as_utc(row.time) >= event_time]
+        if not before or not after:
             continue
-        baseline = statistics.median(baseline_values)
-        threshold = baseline + SPIKE_DELTA_C
-        after = sorted(
-            (row for row in rows if _as_utc(row.time) >= event_time),
-            key=lambda row: _as_utc(row.time),
-        )
-        for row in after:
-            if row.temperature >= threshold:
-                spikes.append(
-                    (_as_utc(row.time), row.temperature - baseline, labels[key])
-                )
-                break
+        # Earliest sample wins among equal peaks.
+        peak = min(after, key=lambda row: (-row.temperature, _as_utc(row.time)))
+        delta = peak.temperature - statistics.median(before)
+        if delta >= SPIKE_DELTA_C:
+            order = _RIVER_ORDER.get(key, len(_RIVER_ORDER))
+            # Rounded so float noise cannot break a tie (same as cek_arah_termal.py).
+            spikes.append((round(delta, 2), order, labels[key], _as_utc(peak.time)))
 
     if not spikes:
         return DirectionResult(
@@ -123,8 +115,8 @@ def classify(event_time: datetime, samples: list[ThermalSample]) -> DirectionRes
             arah=TIDAK_TERDETEKSI,
         )
 
-    spike_time, _excess, winner = min(
-        spikes, key=lambda item: (item[0], -item[1], item[2])
+    _delta, _order, winner, spike_time = min(
+        spikes, key=lambda item: (-item[0], item[1], item[2])
     )
     return DirectionResult(
         hasil_akhir=winner,

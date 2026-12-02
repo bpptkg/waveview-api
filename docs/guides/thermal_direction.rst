@@ -3,20 +3,20 @@ Thermal RF/APG Direction
 ========================
 
 After an RF or APG event is saved, WaveView waits about two minutes and then
-classifies which river axis heated first. The result is written back onto the
+classifies which river axis heated most. The result is written back onto the
 WaveView event and, when possible, onto the related BMA bulletin.
 
-The classifier follows the river sets used by BPPTKG:
+The classifier uses the same rivers and rule as autoclass:
 
-- Barat: Sat, Bebeng, Putih, Lamat, Senowo
-- Selatan: Krasak, Boyong
+- Barat: Sat_1, Sat_2, Bebeng (autoclass ``kiri``, RF_1/APG_1)
+- Selatan: Krasak, Boyong (autoclass ``kanan``, RF_2/APG_2)
 
-This is the same split as autoclass (``kiri`` = Sat/Bebeng = RF_1/APG_1,
-``kanan`` = Krasak/Boyong = RF_2/APG_2).
-
-Only BMA areas in those sets are used; ``Sat_1`` and ``Sat_2`` count as Sat,
-and non-river areas (Asap, Kubah_BD, Ref_Ki, Ref_Ka) are ignored. If no river
-rises at least 5°C above its pre-event median, both fields are
+Only BMA areas in those sets are used. ``Sat_1`` and ``Sat_2`` are separate
+series. Other areas (Asap, Kubah_BD, Ref_Ki, Ref_Ka, Putih, Lamat, Senowo) are
+ignored. For each river, the baseline is the median ``max_temp`` in the 10
+minutes before the event and the peak is the highest value from the event to 2
+minutes after. A river spikes when peak minus baseline is at least 5°C. If more
+than one river spikes, the largest rise wins. If none spikes, both fields are
 ``Tidak terdeteksi``.
 
 Enable the observer
@@ -65,7 +65,8 @@ the ``bma.bulletin`` observer writes. The update is:
 ``PATCH {BMA_URL}/api/v1/crud/bulletin/<id>/arah_kubah_termal/``
 
 with body ``{"arah_kubah_termal": "<hasil_akhir>"}``. ``hasil_akhir`` is the river
-name, such as ``Krasak``, ``Boyong``, ``Bebeng``, or ``Tidak terdeteksi``.
+name, such as ``Krasak``, ``Boyong``, ``Bebeng``, ``Sat_1``, ``Sat_2``, or
+``Tidak terdeteksi``.
 A JSON ``null`` clears the field. The request uses the same
 ``Authorization: Api-Key <BMA_API_KEY>`` header.
 ``Event.note`` still keeps both the river name and ``arah`` (``Barat`` or

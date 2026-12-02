@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -17,7 +16,6 @@ WINDOW_BEFORE = timedelta(minutes=10)
 WINDOW_AFTER = timedelta(minutes=2)
 # BMA parses naive start/end as WIB; an explicit "Z" makes it return 500.
 BMA_TZ = ZoneInfo("Asia/Jakarta")
-_AREA_SUFFIX = re.compile(r"_\d+$")
 
 
 class ThermalAxisError(Exception):
@@ -67,12 +65,12 @@ class ThermalAxisClient:
 def parse_thermal_payload(payload: dict) -> list[ThermalSample]:
     """
     Read BMA's {"fields": [{"results": [{"area", "data": [{"timestamp", "temp"}]}]}]}.
-    Non-river areas (Asap, Kubah_BD, Ref_*) are dropped; Sat_1/Sat_2 become Sat.
+    Non-river areas (Asap, Kubah_BD, Ref_*) are dropped; Sat_1 and Sat_2 stay separate.
     """
     samples: list[ThermalSample] = []
     for field in payload.get("fields", []):
         for result in field.get("results", []):
-            river = _AREA_SUFFIX.sub("", str(result.get("area", "")))
+            river = str(result.get("area", ""))
             if river_key(river) not in WEST_RIVERS | SOUTH_RIVERS:
                 continue
             for row in result.get("data", []):

@@ -27,7 +27,7 @@ def sample(river: str, minutes: float, temperature: float) -> ThermalSample:
 
 
 class ClassifyThermalDirectionTest(unittest.TestCase):
-    def test_earliest_spike_on_south_river(self) -> None:
+    def test_largest_spike_wins_over_earliest(self) -> None:
         samples = [
             sample("Krasak", -5, 20),
             sample("Krasak", -1, 22),
@@ -37,29 +37,42 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
             sample("Bebeng", 2, 40),
         ]
         result = classify(EVENT, samples)
-        self.assertEqual(result.hasil_akhir, "Krasak")
-        self.assertEqual(result.arah, "Selatan")
-        self.assertEqual(result.winner, "Krasak")
+        self.assertEqual(result.hasil_akhir, "Bebeng")
+        self.assertEqual(result.arah, "Barat")
+        self.assertEqual(result.winner, "Bebeng")
+        self.assertEqual(result.spike_time, EVENT + timedelta(minutes=2))
 
-    def test_west_river_wins_when_it_spikes_first(self) -> None:
+    def test_sat_1_and_sat_2_are_separate_series(self) -> None:
+        # Merged, the median would be 20 and Sat_2 at 20 would not spike.
         samples = [
-            sample("putih", -4, 10),
-            sample("putih", 1, 16),
-            sample("Sat", -4, 30),
-            sample("Sat", 3, 40),
+            sample("Sat_1", -4, 30),
+            sample("Sat_1", 1, 30),
+            sample("Sat_2", -4, 10),
+            sample("sat_2", 1, 20),
         ]
         result = classify(EVENT, samples)
-        self.assertEqual(result.hasil_akhir, "Putih")
+        self.assertEqual(result.hasil_akhir, "Sat_2")
         self.assertEqual(result.arah, "Barat")
-        self.assertEqual(result.winner, "Putih")
+
+    def test_equal_rise_goes_to_first_river_in_autoclass_order(self) -> None:
+        samples = [
+            sample("Boyong", -1, 10),
+            sample("Boyong", 1, 20),
+            sample("Sat_2", -1, 10),
+            sample("Sat_2", 2, 20),
+        ]
+        result = classify(EVENT, samples)
+        self.assertEqual(result.hasil_akhir, "Sat_2")
 
     def test_direction_split_matches_autoclass(self) -> None:
         from waveview.contrib.bma.thermal_direction.classifier import arah_for
 
-        for river in ("Sat", "Bebeng", "Putih", "Lamat", "Senowo"):
+        for river in ("Sat_1", "Sat_2", "Bebeng"):
             self.assertEqual(arah_for(river), "Barat")
         for river in ("Krasak", "Boyong"):
             self.assertEqual(arah_for(river), "Selatan")
+        for river in ("Sat", "Putih", "Lamat", "Senowo"):
+            self.assertEqual(arah_for(river), "Tidak terdeteksi")
 
     def test_no_samples_is_tidak_terdeteksi(self) -> None:
         result = classify(EVENT, [])
@@ -86,21 +99,21 @@ class ClassifyThermalDirectionTest(unittest.TestCase):
             sample("Kuning", 2, 30),
         ]
         result = classify(EVENT, samples)
-        self.assertEqual(result.hasil_akhir, "Gendol")
+        self.assertEqual(result.hasil_akhir, "Kuning")
         self.assertEqual(result.arah, "Tidak terdeteksi")
-        self.assertEqual(result.winner, "Gendol")
+        self.assertEqual(result.winner, "Kuning")
 
-    def test_spike_is_first_sample_at_least_five_degrees_above_median(self) -> None:
+    def test_spike_time_is_earliest_peak(self) -> None:
         samples = [
-            sample("Lamat", -6, 10),
-            sample("Lamat", -2, 14),
-            sample("Lamat", 1, 16),
-            sample("Lamat", 2, 17),
-            sample("Lamat", 3, 40),
+            sample("Boyong", -6, 10),
+            sample("Boyong", -2, 14),
+            sample("Boyong", 1, 16),
+            sample("Boyong", 2, 30),
+            sample("Boyong", 3, 30),
         ]
         result = classify(EVENT, samples)
-        self.assertEqual(result.hasil_akhir, "Lamat")
-        self.assertEqual(result.arah, "Barat")
+        self.assertEqual(result.hasil_akhir, "Boyong")
+        self.assertEqual(result.arah, "Selatan")
         self.assertEqual(result.spike_time, EVENT + timedelta(minutes=2))
 
     def test_note_block_replaces_previous_thermal_direction_block(self) -> None:
@@ -155,6 +168,10 @@ class ThermalAxisClientTest(unittest.TestCase):
                             "data": [{"timestamp": "2026-09-23T17:01:00+07:00", "temp": 30.0}],
                         },
                         {
+                            "area": "Putih",
+                            "data": [{"timestamp": "2026-09-23T17:01:00+07:00", "temp": 50.0}],
+                        },
+                        {
                             "area": "Asap",
                             "data": [{"timestamp": "2026-09-23T17:01:00+07:00", "temp": 99.0}],
                         },
@@ -190,7 +207,7 @@ class ThermalAxisClientTest(unittest.TestCase):
         )
         self.assertEqual(
             [(s.river, s.temperature) for s in samples],
-            [("Krasak", 21.5), ("Sat", 30.0)],
+            [("Krasak", 21.5), ("Sat_2", 30.0)],
         )
         self.assertEqual(samples[1].time, datetime(2026, 9, 23, 10, 1, tzinfo=timezone.utc))
 

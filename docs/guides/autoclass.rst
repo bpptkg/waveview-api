@@ -21,6 +21,11 @@ always take precedence.
 The latest manual decision records its actor, UTC time, type and status in
 ``autoclass.validation`` without replacing the detector author.
 
+The autoclass service reports RF/APG direction as dome-relative ``kiri``/``kanan``.
+The client translates it after validation, so stored results, previews and BMA
+publication use ``barat`` (Sat, Bebeng; RF_1/APG_1) and ``selatan`` (Krasak,
+Boyong; RF_2/APG_2), the same split as thermal direction.
+
 DG, RF and APG map to GASBURST, ROCKFALL and AWANPANAS. APRF is an additional
 model label, not an EventType or a new probability. A seismic validation may
 omit visual observation; existing observations are preserved. Explicit visual

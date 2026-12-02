@@ -358,6 +358,7 @@ def test_retry_exhausts_and_recovery_reclaims_lease(event, monkeypatch):
         {"prob_jenis": 1.1},
         {"model": "different"},
         {"versi": "9"},
+        {"jenis": "RF", "arah": "barat", "arah_model": "barat"},
         {"waktu_utc": "2020-01-01 00:00:00"},
         {"eventid": "wrong"},
         {"top3": [{"kelas": "BAD", "p": 1}]},
@@ -381,6 +382,28 @@ def test_client_rejects_wrong_prediction_contract(event, monkeypatch, change):
     )
     with pytest.raises(PredictionError):
         predict(event)
+
+
+@pytest.mark.parametrize("raw, shown", [("kiri", "barat"), ("kanan", "selatan")])
+def test_client_translates_direction(event, monkeypatch, raw, shown):
+    response = Mock(
+        status_code=200,
+        json=lambda: result_for(
+            event,
+            jenis="RF",
+            kelas="APRF_1" if raw == "kiri" else "APRF_2",
+            arah=raw,
+            arah_model=raw,
+            prob_arah=0.9,
+            saran=["arah model (kiri) berbeda dengan termal (kanan)"],
+        ),
+    )
+    monkeypatch.setattr(
+        "waveview.contrib.autoclass.client.requests.post", lambda *a, **k: response
+    )
+    result = predict(event)
+    assert (result["arah"], result["arah_model"]) == (shown, shown)
+    assert result["saran"] == ["arah model (barat) berbeda dengan termal (selatan)"]
 
 
 def test_client_preserves_fractional_utc_and_disables_sinks(event, monkeypatch):

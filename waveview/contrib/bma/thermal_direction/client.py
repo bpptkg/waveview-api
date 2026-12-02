@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 import requests
 
 from waveview.contrib.bma.thermal_direction.classifier import (
-    LEFT_RIVERS,
-    RIGHT_RIVERS,
+    SOUTH_RIVERS,
+    WEST_RIVERS,
     ThermalSample,
     river_key,
 )
@@ -73,7 +73,7 @@ def parse_thermal_payload(payload: dict) -> list[ThermalSample]:
     for field in payload.get("fields", []):
         for result in field.get("results", []):
             river = _AREA_SUFFIX.sub("", str(result.get("area", "")))
-            if river_key(river) not in LEFT_RIVERS | RIGHT_RIVERS:
+            if river_key(river) not in WEST_RIVERS | SOUTH_RIVERS:
                 continue
             for row in result.get("data", []):
                 if row.get("temp") is None or not row.get("timestamp"):

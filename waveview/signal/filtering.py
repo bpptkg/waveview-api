@@ -4,10 +4,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from django.db import connection
+from obspy import Stream
 
 from waveview.inventory.datastream import DataStream
 from waveview.inventory.models import Channel
 from waveview.signal.encoder import StreamData, StreamEncoder
+from waveview.signal.envelope import (
+    Envelope,
+    compute_envelope,
+    get_cached_envelope,
+)
 from waveview.utils import timestamp
 
 logger = logging.getLogger(__name__)
@@ -94,6 +100,8 @@ class FilterRequestData:
     taper_width: float
     resample: bool
     sample_rate: int
+    max_points: int | None = None
+    bypass_cache: bool = False
 
     @classmethod
     def from_raw_data(cls, data: dict) -> "FilterRequestData":
@@ -110,6 +118,8 @@ class FilterRequestData:
             taper_width=data["taperWidth"],
             resample=data.get("resample", True),
             sample_rate=data.get("sampleRate", 10),
+            max_points=data.get("maxPoints"),
+            bypass_cache=data.get("bypassCache", False),
         )
 
 
@@ -143,10 +153,30 @@ class TimescaleFilterAdapter(BaseFilterAdapter):
         )
 
         try:
-            Channel.objects.get(id=channel_id)
+            channel = Channel.objects.get(id=channel_id)
         except Channel.DoesNotExist:
             logger.debug(f"Channel {channel_id} not found.")
             return empty
+
+        if payload.max_points:
+            try:
+                envelope = self.get_envelope(payload, channel, start, end)
+            except Exception as e:
+                logger.error(f"Error filtering data: {e}")
+                return empty
+            if envelope is None:
+                return empty
+            return encoder.encode_stream(
+                StreamData(
+                    request_id=request_id,
+                    channel_id=channel_id,
+                    command="stream.filter",
+                    start=timestamp.to_milliseconds(start),
+                    end=timestamp.to_milliseconds(end),
+                    trace=envelope.trace,
+                    quantiles=envelope.quantiles,
+                )
+            )
 
         st = self.datastream.get_waveform(channel_id, start, end)
         if len(st) == 0:
@@ -155,39 +185,8 @@ class TimescaleFilterAdapter(BaseFilterAdapter):
         st.merge(method=0, fill_value=None)
         st = st.split()
 
-        st.detrend("demean")
-
-        if payload.taper_type != "none":
-            st.taper(max_percentage=payload.taper_width, type=payload.taper_type)
-
         try:
-            if payload.filter_type == FilterType.BANDPASS:
-                filter_param = BandpassFilterParam.from_dict(payload.filter_options)
-                st.filter(
-                    "bandpass",
-                    freqmin=filter_param.freqmin,
-                    freqmax=filter_param.freqmax,
-                    corners=filter_param.order,
-                    zerophase=filter_param.zerophase,
-                )
-            elif payload.filter_type == FilterType.LOWPASS:
-                filter_param = LowpassFilterParam.from_dict(payload.filter_options)
-                st.filter(
-                    "lowpass",
-                    freq=filter_param.freq,
-                    corners=filter_param.order,
-                    zerophase=filter_param.zerophase,
-                )
-            elif payload.filter_type == FilterType.HIGHPASS:
-                filter_param = HighpassFilterParam.from_dict(payload.filter_options)
-                st.filter(
-                    "highpass",
-                    freq=filter_param.freq,
-                    corners=filter_param.order,
-                    zerophase=filter_param.zerophase,
-                )
-            else:
-                return empty
+            self.apply_filter(st, payload)
         except Exception as e:
             logger.error(f"Error filtering data: {e}")
             return empty
@@ -212,6 +211,70 @@ class TimescaleFilterAdapter(BaseFilterAdapter):
                 end=timestamp.to_milliseconds(end),
                 trace=trace,
             )
+        )
+
+    def apply_filter(self, st: Stream, payload: FilterRequestData) -> None:
+        st.detrend("demean")
+
+        if payload.taper_type != "none":
+            st.taper(max_percentage=payload.taper_width, type=payload.taper_type)
+
+        if payload.filter_type == FilterType.BANDPASS:
+            filter_param = BandpassFilterParam.from_dict(payload.filter_options)
+            st.filter(
+                "bandpass",
+                freqmin=filter_param.freqmin,
+                freqmax=filter_param.freqmax,
+                corners=filter_param.order,
+                zerophase=filter_param.zerophase,
+            )
+        elif payload.filter_type == FilterType.LOWPASS:
+            filter_param = LowpassFilterParam.from_dict(payload.filter_options)
+            st.filter(
+                "lowpass",
+                freq=filter_param.freq,
+                corners=filter_param.order,
+                zerophase=filter_param.zerophase,
+            )
+        elif payload.filter_type == FilterType.HIGHPASS:
+            filter_param = HighpassFilterParam.from_dict(payload.filter_options)
+            st.filter(
+                "highpass",
+                freq=filter_param.freq,
+                corners=filter_param.order,
+                zerophase=filter_param.zerophase,
+            )
+        else:
+            raise ValueError(f"Unknown filter type: {payload.filter_type}")
+
+    def get_envelope(
+        self,
+        payload: FilterRequestData,
+        channel: Channel,
+        start: datetime,
+        end: datetime,
+    ) -> Envelope | None:
+        def compute() -> Envelope | None:
+            st = self.datastream.get_contiguous_waveform(channel, start, end)
+            self.apply_filter(st, payload)
+            return compute_envelope(
+                st, start.timestamp(), end.timestamp(), payload.max_points
+            )
+
+        return get_cached_envelope(
+            params={
+                "channel": str(channel.id),
+                "start": payload.start,
+                "end": payload.end,
+                "max_points": payload.max_points,
+                "filter_type": payload.filter_type,
+                "filter_options": payload.filter_options,
+                "taper_type": payload.taper_type,
+                "taper_width": payload.taper_width,
+            },
+            end=end.timestamp(),
+            compute=compute,
+            bypass_cache=payload.bypass_cache,
         )
 
 

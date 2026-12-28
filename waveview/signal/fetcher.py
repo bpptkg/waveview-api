@@ -7,6 +7,11 @@ from django.db import connection
 from waveview.inventory.datastream import DataStream
 from waveview.inventory.models import Channel
 from waveview.signal.encoder import StreamData, StreamEncoder
+from waveview.signal.envelope import (
+    Envelope,
+    compute_envelope,
+    get_cached_envelope,
+)
 from waveview.utils import timestamp
 
 logger = logging.getLogger(__name__)
@@ -21,6 +26,8 @@ class FetcherRequestData:
     force_center: bool
     resample: bool
     sample_rate: int
+    max_points: int | None = None
+    bypass_cache: bool = False
 
     @classmethod
     def from_raw_data(cls, raw: dict) -> "FetcherRequestData":
@@ -34,6 +41,8 @@ class FetcherRequestData:
             force_center=raw.get("forceCenter", True),
             resample=raw.get("resample", True),
             sample_rate=raw.get("sampleRate", 1),
+            max_points=raw.get("maxPoints"),
+            bypass_cache=raw.get("bypassCache", False),
         )
 
 
@@ -70,10 +79,26 @@ class TimescaleStreamFetcher(BaseStreamFetcher):
         )
 
         try:
-            Channel.objects.get(id=channel_id)
+            channel = Channel.objects.get(id=channel_id)
         except Channel.DoesNotExist:
             logger.debug(f"Channel {channel_id} not found.")
             return empty
+
+        if payload.max_points:
+            envelope = self.get_envelope(payload, channel, start, end)
+            if envelope is None:
+                return empty
+            return encoder.encode_stream(
+                StreamData(
+                    request_id=request_id,
+                    channel_id=channel_id,
+                    command="stream.fetch",
+                    start=timestamp.to_milliseconds(start),
+                    end=timestamp.to_milliseconds(end),
+                    trace=envelope.trace,
+                    quantiles=envelope.quantiles,
+                )
+            )
 
         st = self.datastream.get_waveform(channel_id, start, end)
         if len(st) == 0:
@@ -102,6 +127,34 @@ class TimescaleStreamFetcher(BaseStreamFetcher):
                 end=timestamp.to_milliseconds(end),
                 trace=trace,
             )
+        )
+
+    def get_envelope(
+        self,
+        payload: FetcherRequestData,
+        channel: Channel,
+        start: datetime,
+        end: datetime,
+    ) -> Envelope | None:
+        def compute() -> Envelope | None:
+            st = self.datastream.get_contiguous_waveform(channel, start, end)
+            if payload.force_center:
+                st.detrend("demean")
+            return compute_envelope(
+                st, start.timestamp(), end.timestamp(), payload.max_points
+            )
+
+        return get_cached_envelope(
+            params={
+                "channel": str(channel.id),
+                "start": payload.start,
+                "end": payload.end,
+                "max_points": payload.max_points,
+                "force_center": payload.force_center,
+            },
+            end=end.timestamp(),
+            compute=compute,
+            bypass_cache=payload.bypass_cache,
         )
 
 

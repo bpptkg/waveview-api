@@ -87,6 +87,42 @@ def build_traces(rows: BufferType, channel: Channel) -> Stream:
     return st
 
 
+def build_contiguous_traces(rows: list[BufferType]) -> Stream:
+    decompressor = zstd.ZstdDecompressor()
+    stream = Stream()
+    chunks: list[np.ndarray] = []
+    header: dict = {}
+    end = 0.0
+
+    def flush() -> None:
+        if chunks:
+            stream.append(Trace(data=np.concatenate(chunks), header=header))
+
+    for st, _, sr, dtype, buf in rows:
+        data = np.frombuffer(decompressor.decompress(buf), dtype=dtype)
+        if len(data) == 0:
+            continue
+        start = st.timestamp()
+        next_end = start + len(data) / sr
+
+        if chunks and sr == header["sampling_rate"] and data.dtype == chunks[0].dtype:
+            missing = round((start - end) * sr)
+            if missing <= 0:
+                data = data[-missing:]
+                if len(data) > 0:
+                    chunks.append(data)
+                    end = next_end
+                continue
+
+        flush()
+        chunks = [data]
+        header = {"starttime": UTCDateTime(st), "sampling_rate": sr}
+        end = next_end
+
+    flush()
+    return stream
+
+
 class DataStream:
     """
     DataStream class is a wrapper around the TimescaleSchemaEditor class to
@@ -128,6 +164,15 @@ class DataStream:
         table = channel.get_datastream_id()
         rows = self.db.query(table, start - buffer, end + buffer)
         st = build_traces(rows, channel)
+        st.trim(starttime=UTCDateTime(start), endtime=UTCDateTime(end))
+        return st
+
+    def get_contiguous_waveform(
+        self, channel: Channel, start: datetime, end: datetime
+    ) -> Stream:
+        buffer = timedelta(seconds=8)
+        rows = self.db.query(channel.get_datastream_id(), start - buffer, end + buffer)
+        st = build_contiguous_traces(rows)
         st.trim(starttime=UTCDateTime(start), endtime=UTCDateTime(end))
         return st
 

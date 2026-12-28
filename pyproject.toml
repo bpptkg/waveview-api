@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "waveview"
-version = "0.2.0"
+version = "0.3.0"
 description = "WaveView API endpoints"
 authors = ["Indra Rudianto <indrarudianto.official@gmail.com>"]
 license = "MIT"

@@ -26,6 +26,7 @@ class StreamData:
     start: int
     end: int
     trace: Trace | None
+    quantiles: tuple[float, float] | None = None
 
 
 @dataclass
@@ -141,11 +142,12 @@ class StreamEncoder:
                 mask = np.zeros(values.shape, dtype=bool)
 
             n_samples = values.size
-            mask_bytes = np.packbits(mask.astype(np.uint8))
+            mask_bytes = np.packbits(mask, bitorder="little")
             time = trace.stats.starttime.timestamp * 1000
             sampling_rate = trace.stats.sampling_rate
-            min_value = np.nanmin(values)
-            max_value = np.nanmax(values)
+            unmasked = values[~mask]
+            min_value = np.nanmin(unmasked) if unmasked.size else 0
+            max_value = np.nanmax(unmasked) if unmasked.size else 0
 
         binary = b""
         binary += struct.pack("<i", self.version)
@@ -160,6 +162,8 @@ class StreamEncoder:
         binary += struct.pack("<f", max_value)
         binary += values.tobytes()
         binary += mask_bytes.tobytes()
+        if data.quantiles is not None:
+            binary += struct.pack("<ff", *data.quantiles)
 
         compressor = zstd.ZstdCompressor()
         compressed = compressor.compress(binary)

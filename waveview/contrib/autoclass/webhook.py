@@ -1,6 +1,7 @@
 """Push detector output to SINOAS (Telegram); off while SINOAS_WEBHOOK_URL is empty."""
 
 import logging
+from datetime import timezone
 from functools import partial
 
 import requests
@@ -40,6 +41,18 @@ def _dispatch(body):
         send_sinoas_webhook.delay(body)
     except Exception:
         logger.exception("Could not dispatch SINOAS webhook for %s", body["event_id"])
+
+
+def notify_sinoas_early(t_on):
+    """Event still running after 30 s: SINOAS posts the plot now, the text follows at the end.
+
+    There is no Event row yet (it is created when the event closes), so the payload
+    carries only the onset; SINOAS matches it to the final message by time.
+    """
+    if not settings.SINOAS_WEBHOOK_URL:
+        return
+    when = t_on.datetime.replace(tzinfo=timezone.utc)
+    _dispatch({"kind": "early", "event_id": None, "time": when.isoformat()})
 
 
 def notify_sinoas(kind, event):

@@ -349,6 +349,12 @@ def make_multi_class(base, mod):
 
         # ------------------------------------------------------------------
         def on_data(self, trace):
+            # Paket tanpa sampel: obspy detrend() mengembalikan None sehingga
+            # .taper() gagal dan klien masuk loop retry yang tak pernah pulih.
+            if trace.stats.npts == 0:
+                self._log(f"Paket kosong dilewati: {trace.id} {trace.stats.starttime}")
+                return
+
             super().on_data(trace)  # buffer + rotasi harian (tanpa deteksi)
 
             name = trace.stats.station

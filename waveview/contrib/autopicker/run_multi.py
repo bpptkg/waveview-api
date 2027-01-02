@@ -145,6 +145,17 @@ class AutoPickerMultiDetector(_MultiBase):
                     rdp.DetectionResult(t_on=t_ev, t_off=result.t_off, picks=good).to_dict()
                 )
 
+    def on_event_early(self, info: dict) -> None:
+        if self.shadow:
+            return
+        try:
+            from waveview.contrib.autoclass.webhook import notify_sinoas_early
+
+            notify_sinoas_early(info["t_on"])
+        except Exception as e:  # noqa: BLE001
+            # an exception here would reach the retry loop and drop the SeedLink connection
+            logger.error(f"Gagal mengirim notifikasi awal: {e}")
+
     def on_event_rejected(self, info: dict) -> None:
         try:
             self._append("autopicker_multi_rejected.csv", self._row(info["t_on"], info["t_off"], info))

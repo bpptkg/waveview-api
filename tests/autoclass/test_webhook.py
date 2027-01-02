@@ -67,3 +67,25 @@ def test_post_sends_token(settings, monkeypatch):
     monkeypatch.setattr(webhook.requests, "post", post)
     webhook.send_sinoas_webhook({"kind": "created"})
     assert post.call_args.kwargs["headers"] == {"X-Token": "secret"}
+
+
+def test_early_payload_carries_only_the_onset(sent):
+    from obspy import UTCDateTime
+
+    webhook.notify_sinoas_early(UTCDateTime(2026, 12, 31, 2, 17, 37))
+    body = sent.call_args.args[0]
+    assert body == {
+        "kind": "early",
+        "event_id": None,
+        "time": "2026-12-31T02:17:37+00:00",
+    }
+
+
+def test_early_disabled_without_url(settings, monkeypatch):
+    from obspy import UTCDateTime
+
+    settings.SINOAS_WEBHOOK_URL = ""
+    delay = Mock()
+    monkeypatch.setattr(webhook.send_sinoas_webhook, "delay", delay)
+    webhook.notify_sinoas_early(UTCDateTime(2026, 12, 31, 2, 17, 37))
+    delay.assert_not_called()

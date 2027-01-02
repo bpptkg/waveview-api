@@ -191,6 +191,7 @@ def make_multi_class(base, mod):
             split_rmin: float = 5.0,
             split_win: float = 5.0,
             split_min_sta: int = 2,
+            early_after: float = 30.0,
             **kwargs,
         ):
             self.vote_stations = list(vote_stations)
@@ -235,6 +236,10 @@ def make_multi_class(base, mod):
             self.split_j2, self.split_age2 = split_j2, split_age2
             self.split_n, self.split_rmin = split_n, split_rmin
             self.split_win, self.split_min_sta = split_win, split_min_sta
+            # on_event_early() dipanggil sekali bila event masih berjalan setelah
+            # early_after detik dan lolos penyaring (0 = mati)
+            self.early_after = early_after
+            self.net_early = False
             for x in self.st_state.values():
                 x.ratios = deque(maxlen=split_n)
             self.net_lt_ref = None
@@ -399,6 +404,7 @@ def make_multi_class(base, mod):
                     if grp:
                         self.net_on, self.net_t_on, self.net_stations = True, t_on, list(grp)
                         self.net_lt_ref, self.net_split_from = t_on, None
+                        self.net_early = False
                         self.net_prev_end = self.last_net_end
                         self.net_peak = 0.0
                         self.net_st_peak = {}
@@ -439,12 +445,16 @@ def make_multi_class(base, mod):
                                          "split_from": self.net_split_from}, t2)
                         self.net_split_from = self.net_t_on
                         self.net_t_on = t_split
+                        self.net_early = False
                         self.net_stations = [n for n, x in self.st_state.items() if x.on]
                         for x in self.st_state.values():
                             x.jump_t = None
                             if x.on:
                                 x.t_on = t_split
                         return
+
+            if self.early_after and not self.net_early and t2 - self.net_t_on >= self.early_after:
+                self._early()
 
             active = [n for n, x in self.st_state.items()
                       if x.on and x.t_on >= self.net_t_on - self.coinc_win]
@@ -565,6 +575,27 @@ def make_multi_class(base, mod):
 
         def on_event_rejected(self, info: dict) -> None:
             pass
+
+        def on_event_early(self, info: dict) -> None:
+            pass
+
+        def _early(self):
+            """Event masih berjalan setelah early_after detik: beri tahu sekali.
+
+            Memakai penyaring yang sama dengan penutupan event; yang belum lolos
+            dicoba lagi di paket berikutnya selama event masih berjalan.
+            """
+            if self.merge_cand is not None:
+                return  # onset masih bisa bergeser karena penggabungan
+            if self.mon_state and self.lightning_action == "reject":
+                _, flags = self._lightning_check(self.net_lt_ref, self.net_prev_end)
+                if len(flags) >= self.lt_min_flags:
+                    self.net_early = True  # akan ditolak sebagai petir
+                    return
+            if self.min_peak2 and self._peak2() < self.min_peak2:
+                return  # puncak stasiun ke-2 masih lemah; bisa naik, coba lagi
+            self.net_early = True
+            self.on_event_early({"t_on": self.net_t_on, "stations": list(self.net_stations)})
 
         @staticmethod
         def sof_quality(picks, max_quality: int = 2) -> str:
